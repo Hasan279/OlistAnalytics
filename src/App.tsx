@@ -160,6 +160,94 @@ function Overview({ monthly, stateRows, setChapter }: any) {
   );
 }
 
+const statePositions: Record<string, [number, number]> = {
+  AC:[7,42], AM:[20,30], RR:[23,8], RO:[20,49], PA:[43,28], AP:[47,8], TO:[49,48],
+  MA:[62,35], PI:[66,47], CE:[78,42], RN:[88,43], PB:[88,50], PE:[82,56], AL:[84,63], SE:[81,69], BA:[68,65],
+  MT:[39,54], MS:[42,72], GO:[53,64], DF:[58,61], MG:[64,76], ES:[74,78], RJ:[69,86], SP:[55,83],
+  PR:[51,91], SC:[53,98], RS:[45,106],
+};
+
+function Geography({ rows }: any) {
+  const data = aggregate(rows, "state", ["gmv", "orders", "ontime", "delay", "review", "freightRatio"]).map(r => ({...r, ontime:r.ontime/r._n, delay:r.delay/r._n, review:r.review/r._n, freightRatio:r.freightRatio/r._n}));
+  const [metric, setMetric] = useState("gmv");
+  const [selected, setSelected] = useState("SP");
+  const sorted = [...data].sort((a, b) => b[metric] - a[metric]);
+  const max = Math.max(...data.map(d => d[metric]));
+  const selectedRow = data.find(d => d.state === selected) || sorted[0];
+  const metricLabel: any = { gmv:"GMV", orders:"Orders", ontime:"On-time rate", freightRatio:"Freight burden" };
+  return (
+    <>
+      <section className="chapter-intro">
+        <div><span className="chapter-mark">Analysis 01 · Geography</span><h1>Geographic concentration<br/><em>and logistics cost.</em></h1></div>
+        <p>Demand is concentrated in the Southeast. Longer delivery routes increase freight burden and reduce fulfillment reliability.</p>
+      </section>
+      <div className="metric-switch">{Object.entries(metricLabel).map(([k,v]) => <button key={k} className={metric===k?"active":""} onClick={() => setMetric(k)}>{v as string}</button>)}</div>
+      <div className="geo-layout">
+        <Panel eyebrow="Interactive state atlas" title={`${metricLabel[metric]} across Brazil`} className="map-panel">
+          <div className="map-shell">
+            <div className="brazil-map">
+              {data.map(d => {
+                const pos = statePositions[d.state] || [50,50];
+                const alpha = .18 + (d[metric] / max) * .82;
+                return <button key={d.state} className={`state-tile ${selected===d.state?"selected":""}`} style={{left:`${pos[0]}%`,top:`${pos[1]}%`,background:`color-mix(in srgb, ${CORAL} ${alpha*100}%, #e7e9df)`}} onClick={() => setSelected(d.state)} title={d.state}><span>{d.state}</span></button>;
+              })}
+              <div className="map-ocean">Atlantic<br/>Ocean</div>
+            </div>
+            <div className="map-legend"><span>Lower</span><i/><span>Higher</span></div>
+          </div>
+        </Panel>
+        <div className="geo-side">
+          <div className="state-focus">
+            <span className="eyebrow light">State focus</span>
+            <strong>{selectedRow?.state}</strong>
+            <small>{selectedRow?.region} region</small>
+            <div className="focus-grid">
+              <div><span>GMV</span><b>{money(selectedRow?.gmv)}</b></div>
+              <div><span>Orders</span><b>{num(selectedRow?.orders)}</b></div>
+              <div><span>On time</span><b>{pct(selectedRow?.ontime)}</b></div>
+              <div><span>Freight / price</span><b>{pct(selectedRow?.freightRatio)}</b></div>
+            </div>
+          </div>
+          <Panel eyebrow="Ranked view" title="Market leaders">
+            <div className="rank-list">{sorted.slice(0,8).map((d,i) => <button key={d.state} onClick={()=>setSelected(d.state)}><span>{String(i+1).padStart(2,"0")}</span><b>{d.state}</b><i><em style={{width:`${d[metric]/max*100}%`}}/></i><strong>{metric==="gmv"?money(d.gmv):metric==="orders"?num(d.orders):pct(d[metric])}</strong></button>)}</div>
+          </Panel>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Products({ rows }: any) {
+  const categories = aggregate(rows, "category", ["gmv", "items", "freight"]).sort((a,b)=>b.gmv-a.gmv);
+  const total = categories.reduce((s,r)=>s+r.gmv,0);
+  let running = 0;
+  const pareto = categories.slice(0,18).map(r => ({...r, short:r.category.length>19?r.category.slice(0,18)+"…":r.category, share:r.gmv/total*100, cumulative:(running+=r.gmv)/total*100}));
+  const eighty = categories.findIndex((_,i)=>categories.slice(0,i+1).reduce((s,r)=>s+r.gmv,0)>=total*.8)+1;
+  return (
+    <>
+      <section className="chapter-intro"><div><span className="chapter-mark">Analysis 02 · Products</span><h1>Revenue concentration<br/><em>across the product portfolio.</em></h1></div><p>A limited number of product categories generate the majority of marketplace value, creating clear priorities for merchandising investment.</p></section>
+      <div className="callout-strip"><div><span>Categories required for 80% of GMV</span><strong>{eighty}</strong></div><p>Category concentration indicates where assortment, pricing, and promotional decisions will have the greatest financial impact.</p></div>
+      <Panel eyebrow="Pareto analysis" title="Category GMV concentration">
+        <div className="chart chart-xl">
+          <ResponsiveContainer>
+            <ComposedChart data={pareto} margin={{top:20,right:10,left:0,bottom:60}}>
+              <CartesianGrid stroke={GRID} vertical={false} strokeDasharray="3 5"/>
+              <XAxis dataKey="short" interval={0} angle={-38} textAnchor="end" axisLine={false} tickLine={false} fontSize={10}/>
+              <YAxis yAxisId="left" tickFormatter={(value) => money(value)} axisLine={false} tickLine={false} fontSize={11}/>
+              <YAxis yAxisId="right" orientation="right" domain={[0,100]} tickFormatter={(v)=>`${v}%`} axisLine={false} tickLine={false} fontSize={11}/>
+              <Tooltip content={<CustomTooltip/>}/>
+              <ReferenceLine yAxisId="right" y={80} stroke={CORAL} strokeDasharray="5 5" label={{value:"80% threshold",fill:CORAL,fontSize:11}}/>
+              <Bar yAxisId="left" dataKey="gmv" name="GMV" fill={INK} radius={[5,5,0,0]}/>
+              <Line yAxisId="right" dataKey="cumulative" name="Cumulative" stroke={CORAL} strokeWidth={3} dot={{r:2,fill:CORAL}}/>
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      </Panel>
+      <div className="product-grid">{categories.slice(0,6).map((c,i)=><div className="product-card" key={c.category}><span>0{i+1}</span><div className="category-orb" style={{background:colors[i]}}/><h3>{c.category}</h3><strong>{money(c.gmv)}</strong><small>{num(c.items)} items · {pct(c.freight/c.gmv*100)} freight share</small></div>)}</div>
+    </>
+  );
+}
+
 export function App() {
   const [data,setData]=useState<DashboardData|null>(null);
   const [chapter,setChapter]=useState("overview");
@@ -195,6 +283,8 @@ export function App() {
         </header>
         <div className="page">
           {chapter==="overview"&&<Overview monthly={filtered.monthly} stateRows={filtered.states} setChapter={setChapter}/>}
+          {chapter==="geography"&&<Geography rows={filtered.states}/>}
+          {chapter==="products"&&<Products rows={filtered.categories}/>}
           <footer><div className="footer-brand">Olist<span>Analytics</span></div><p>E-Commerce Exploratory Data Analysis, Statistical Modeling & Interactive Visualization Platform.<br/>Built on the Olist public e-commerce dataset.</p><button onClick={()=>{const blob=new Blob([JSON.stringify(filtered,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="olist-filtered-insights.json";a.click()}}><ArrowDownToLine size={16}/> Export selected data</button></footer>
         </div>
       </main>
