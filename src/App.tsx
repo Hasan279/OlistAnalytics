@@ -300,6 +300,57 @@ function Customers({ overall }: any) {
   );
 }
 
+function Sellers({ payments, sellers }: any) {
+  const pay = aggregate(payments,"type",["value","count"]).sort((a,b)=>b.value-a.value);
+  const top = [...sellers].sort((a:Row,b:Row)=>Number(b.gmv)-Number(a.gmv)).slice(0,12);
+  return (
+    <>
+      <section className="chapter-intro"><div><span className="chapter-mark">Analysis 05 · Sellers & payments</span><h1>Payment behavior<br/><em>and seller performance.</em></h1></div><p>Installment usage supports transaction value, while seller fulfillment performance remains a primary driver of service quality.</p></section>
+      <div className="two-col seller-layout">
+        <Panel eyebrow="Payment methods" title="Payment value by method">
+          <div className="chart chart-lg"><ResponsiveContainer><BarChart data={pay} layout="vertical" margin={{left:20}}><CartesianGrid stroke={GRID} horizontal={false} strokeDasharray="3 5"/><XAxis type="number" tickFormatter={(value) => money(value)} axisLine={false} tickLine={false} fontSize={11}/><YAxis type="category" dataKey="type" width={88} axisLine={false} tickLine={false} fontSize={11}/><Tooltip content={<CustomTooltip/>}/><Bar dataKey="value" name="Payment value" radius={[0,6,6,0]}>{pay.map((_,i)=><Cell key={i} fill={colors[i%colors.length]}/>)}</Bar></BarChart></ResponsiveContainer></div>
+        </Panel>
+        <Panel eyebrow="Seller portfolio" title="Seller GMV and service levels">
+          <div className="chart chart-lg"><ResponsiveContainer><ScatterChart margin={{top:10,right:15,bottom:10,left:0}}><CartesianGrid stroke={GRID} strokeDasharray="3 5"/><XAxis type="number" dataKey="gmv" name="GMV" tickFormatter={(value) => money(value)} axisLine={false} tickLine={false} fontSize={11}/><YAxis type="number" dataKey="ontime" name="On-time" domain={["dataMin - 2",100]} tickFormatter={pct} axisLine={false} tickLine={false} fontSize={11}/><ZAxis type="number" dataKey="orders" range={[50,450]}/><Tooltip cursor={{strokeDasharray:"3 3"}} content={<CustomTooltip/>}/><Scatter data={top} fill={CORAL}/></ScatterChart></ResponsiveContainer></div>
+        </Panel>
+      </div>
+      <Panel eyebrow="Operational scoreboard" title="Top seller watchlist">
+        <div className="data-table"><div className="table-row table-head"><span>Seller</span><span>Location</span><span>Orders</span><span>GMV</span><span>On time</span><span>Rating</span></div>{top.slice(0,8).map((s:Row)=><div className="table-row" key={String(s.id)}><span><b>{s.id}</b></span><span>{s.city}, {s.state}</span><span>{Number(s.orders).toLocaleString()}</span><span>{money(Number(s.gmv))}</span><span><i className={Number(s.ontime)>90?"good":"watch"}/>{pct(Number(s.ontime))}</span><span>{Number(s.review).toFixed(2)}</span></div>)}</div>
+      </Panel>
+    </>
+  );
+}
+
+function RiskSimulator() {
+  const [distance,setDistance]=useState(520);
+  const [freight,setFreight]=useState(28);
+  const [weight,setWeight]=useState(1200);
+  const [month,setMonth]=useState(11);
+  const logit = -2.75 + distance/850 + freight/75 + weight/9000 + (month===11?0.45:0);
+  const risk = 100/(1+Math.exp(-logit));
+  const tone = risk<25?"low":risk<50?"medium":"high";
+  const factors=[{name:"Distance",value:Math.min(100,distance/15)},{name:"Freight value",value:Math.min(100,freight*1.7)},{name:"Package weight",value:Math.min(100,weight/60)},{name:"Seasonality",value:month===11?88:28}];
+  return (
+    <>
+      <section className="chapter-intro"><div><span className="chapter-mark">Analysis 06 · Predictive analytics</span><h1>Pre-dispatch delivery<br/><em>risk assessment.</em></h1></div><p>Evaluate how distance, freight value, package weight, and seasonal demand influence the probability of late delivery.</p></section>
+      <div className="simulator">
+        <div className="sim-controls">
+          <span className="eyebrow">Order parameters</span><h2>Risk assessment inputs</h2><p>Adjust purchase-time variables to evaluate changes in the estimated risk profile.</p>
+          {[["Distance",distance,setDistance,0,2500,"km"],["Freight value",freight,setFreight,0,150,"R$"],["Package weight",weight,setWeight,100,30000,"g"]].map(([label,value,setter,min,max,suffix]:any)=><label className="range-control" key={label}><span>{label}<b>{suffix==="R$"?`R$ ${value}`:`${value.toLocaleString()} ${suffix}`}</b></span><input type="range" min={min} max={max} value={value} onChange={e=>setter(Number(e.target.value))}/></label>)}
+          <label className="select-control"><span>Purchase month</span><select value={month} onChange={e=>setMonth(Number(e.target.value))}>{["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].map((m,i)=><option value={i+1} key={m}>{m}</option>)}</select><ChevronDown size={15}/></label>
+        </div>
+        <div className={`risk-result ${tone}`}>
+          <span className="eyebrow light">Estimated late-delivery risk</span>
+          <div className="risk-gauge" style={{"--risk":`${risk*3.6}deg`} as any}><div><strong>{risk.toFixed(0)}%</strong><span>{tone} risk</span></div></div>
+          <h3>{tone==="low"?"Risk is within tolerance.":tone==="medium"?"Operational review recommended.":"Pre-dispatch intervention recommended."}</h3>
+          <p>{tone==="low"?"The selected parameters remain within the marketplace’s standard operating range.":tone==="medium"?"Distance and shipment economics have increased the order’s delivery-risk exposure.":"The combined route and shipment characteristics indicate a materially elevated probability of late delivery."}</p>
+        </div>
+        <div className="factor-panel"><span className="eyebrow">Risk drivers</span><h3>Factor contribution</h3>{factors.map(f=><div className="factor" key={f.name}><span>{f.name}</span><i><em style={{width:`${f.value}%`}}/></i><b>{f.value>65?"High":f.value>35?"Med":"Low"}</b></div>)}<div className="model-note"><CircleHelp size={16}/><p>The assessment uses purchase-time variables only and excludes post-purchase outcomes to prevent data leakage.</p></div></div>
+      </div>
+    </>
+  );
+}
+
 export function App() {
   const [data,setData]=useState<DashboardData|null>(null);
   const [chapter,setChapter]=useState("overview");
@@ -339,6 +390,8 @@ export function App() {
           {chapter==="products"&&<Products rows={filtered.categories}/>}
           {chapter==="logistics"&&<Logistics rows={filtered.delays} stateRows={filtered.states}/>}
           {chapter==="customers"&&<Customers overall={data.overall}/>}
+          {chapter==="sellers"&&<Sellers payments={filtered.payments} sellers={filtered.sellers}/>}
+          {chapter==="risk"&&<RiskSimulator/>}
           <footer><div className="footer-brand">Olist<span>Analytics</span></div><p>E-Commerce Exploratory Data Analysis, Statistical Modeling & Interactive Visualization Platform.<br/>Built on the Olist public e-commerce dataset.</p><button onClick={()=>{const blob=new Blob([JSON.stringify(filtered,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="olist-filtered-insights.json";a.click()}}><ArrowDownToLine size={16}/> Export selected data</button></footer>
         </div>
       </main>
