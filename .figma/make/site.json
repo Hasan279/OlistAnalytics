@@ -1,0 +1,10 @@
+{
+  "description": "Provides setup and verification workflows for imported projects, helping teams prepare deployment and preview configurations and confirm they’re ready.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
