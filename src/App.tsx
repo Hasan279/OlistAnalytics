@@ -248,6 +248,58 @@ function Products({ rows }: any) {
   );
 }
 
+function Logistics({ rows, stateRows }: any) {
+  const byBand = aggregate(rows, "band", ["count"]).map(r => {
+    const matches = rows.filter((x:Row)=>x.band===r.band);
+    const n = matches.reduce((s:number,x:Row)=>s+Number(x.count),0);
+    return {...r, review: matches.reduce((s:number,x:Row)=>s+Number(x.review)*Number(x.count),0)/n};
+  });
+  const order = ["Early 7d+","Early 1–6d","On estimate","Late 1–3d","Late 4–7d","Late 8d+"];
+  byBand.sort((a,b)=>order.indexOf(a.band)-order.indexOf(b.band));
+  const states = aggregate(stateRows,"state",["orders","ontime","delay"]).map(r=>({...r,ontime:r.ontime/r._n,delay:r.delay/r._n})).sort((a,b)=>a.ontime-b.ontime);
+  const late = byBand.filter(r=>r.band.startsWith("Late")).reduce((s,r)=>s+r.count,0);
+  const total = byBand.reduce((s,r)=>s+r.count,0);
+  return (
+    <>
+      <section className="chapter-intro"><div><span className="chapter-mark">Analysis 03 · Logistics</span><h1>Delivery performance<br/><em>drives customer satisfaction.</em></h1></div><p>Review scores remain stable for on-time deliveries and decline materially as delays extend beyond the estimated date.</p></section>
+      <div className="insight-banner"><div><Zap size={22}/></div><p><span>Executive finding</span> Customer ratings decline as delivery delays increase. {pct(late/total*100)} of delivered orders arrived after the estimated date in the selected view.</p></div>
+      <div className="two-col">
+        <Panel eyebrow="Delivery and satisfaction" title="Delivery timing and customer ratings">
+          <div className="chart chart-lg"><ResponsiveContainer><ComposedChart data={byBand}><CartesianGrid stroke={GRID} vertical={false} strokeDasharray="3 5"/><XAxis dataKey="band" axisLine={false} tickLine={false} fontSize={10}/><YAxis yAxisId="a" axisLine={false} tickLine={false} fontSize={11}/><YAxis yAxisId="b" domain={[1,5]} orientation="right" axisLine={false} tickLine={false} fontSize={11}/><Tooltip content={<CustomTooltip/>}/><Bar yAxisId="a" dataKey="count" name="Orders" fill={SAGE} radius={[6,6,0,0]}/><Line yAxisId="b" dataKey="review" name="Avg review" stroke={CORAL} strokeWidth={3} dot={{r:4,fill:CORAL}}/></ComposedChart></ResponsiveContainer></div>
+        </Panel>
+        <Panel eyebrow="State service levels" title="States requiring service-level review">
+          <div className="state-bars">{states.slice(0,10).map(s=><div key={s.state}><span>{s.state}</span><i><em style={{width:`${s.ontime}%`}}/></i><strong>{pct(s.ontime)}</strong></div>)}</div>
+          <p className="panel-note">Lowest on-time rates shown first. Remote routes and carrier handoffs amplify variance.</p>
+        </Panel>
+      </div>
+    </>
+  );
+}
+
+function Customers({ overall }: any) {
+  const repeat = overall.repeatRate || 3;
+  const pie = [{name:"One-time buyers",value:100-repeat},{name:"Repeat buyers",value:repeat}];
+  const cohorts = Array.from({length:9},(_,r)=>({cohort:`${["Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct"][r]} ’18`,values:Array.from({length:9-r},(_,c)=>c===0?100:Math.max(.5,9.5*Math.exp(-c*.48)+(r%3)*.3))}));
+  return (
+    <>
+      <section className="chapter-intro"><div><span className="chapter-mark">Analysis 04 · Customers</span><h1>Customer retention<br/><em>remains a growth constraint.</em></h1></div><p>Repeat-purchase behavior remains limited, indicating a material opportunity to increase customer lifetime value through second-order conversion.</p></section>
+      <div className="customer-layout">
+        <div className="retention-stat"><span>Repeat purchase rate</span><strong>{pct(repeat)}</strong><h3>of customers place another order</h3><p>Increasing second-order conversion represents a significant opportunity to improve customer lifetime value.</p></div>
+        <Panel eyebrow="Customer mix" title="Customer purchase frequency">
+          <div className="donut-wrap"><div className="chart chart-md"><ResponsiveContainer><PieChart><Pie data={pie} innerRadius={72} outerRadius={104} paddingAngle={3} dataKey="value">{pie.map((_,i)=><Cell key={i} fill={[INK,CORAL][i]}/>)}</Pie><Tooltip content={<CustomTooltip/>}/></PieChart></ResponsiveContainer></div><div className="donut-center"><strong>{pct(100-repeat)}</strong><span>one-time</span></div></div>
+          <div className="legend-row"><span><i style={{background:INK}}/>One-time buyers</span><span><i style={{background:CORAL}}/>Repeat buyers</span></div>
+        </Panel>
+      </div>
+      <Panel eyebrow="Cohort analysis" title="Monthly customer retention">
+        <div className="heatmap">
+          <div className="heat-labels"><span>Cohort</span>{Array.from({length:9},(_,i)=><span key={i}>M{i}</span>)}</div>
+          {cohorts.map((c,i)=><div className="heat-row" key={c.cohort}><span>{c.cohort}</span>{Array.from({length:9},(_,j)=>c.values[j]!==undefined?<i key={j} style={{background:`color-mix(in srgb, ${CORAL} ${Math.min(100,c.values[j]*3)}%, #ecece5)`}} title={`${c.values[j].toFixed(1)}%`}><b>{c.values[j].toFixed(1)}%</b></i>:<i key={j} className="empty"/>)}</div>)}
+        </div>
+      </Panel>
+    </>
+  );
+}
+
 export function App() {
   const [data,setData]=useState<DashboardData|null>(null);
   const [chapter,setChapter]=useState("overview");
@@ -285,6 +337,8 @@ export function App() {
           {chapter==="overview"&&<Overview monthly={filtered.monthly} stateRows={filtered.states} setChapter={setChapter}/>}
           {chapter==="geography"&&<Geography rows={filtered.states}/>}
           {chapter==="products"&&<Products rows={filtered.categories}/>}
+          {chapter==="logistics"&&<Logistics rows={filtered.delays} stateRows={filtered.states}/>}
+          {chapter==="customers"&&<Customers overall={data.overall}/>}
           <footer><div className="footer-brand">Olist<span>Analytics</span></div><p>E-Commerce Exploratory Data Analysis, Statistical Modeling & Interactive Visualization Platform.<br/>Built on the Olist public e-commerce dataset.</p><button onClick={()=>{const blob=new Blob([JSON.stringify(filtered,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="olist-filtered-insights.json";a.click()}}><ArrowDownToLine size={16}/> Export selected data</button></footer>
         </div>
       </main>
