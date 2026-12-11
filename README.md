@@ -41,3 +41,11 @@ npm run build
 ```
 
 The static site is generated in `dist/`.
+
+## Verify the submission
+
+```bash
+npm run check
+```
+
+This checks the Python pipeline files and creates a production frontend build.

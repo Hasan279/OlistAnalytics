@@ -8,6 +8,7 @@
     "ml": "python3 etl.py --ml-only",
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "check": "python3 -m py_compile etl.py scripts/build_dashboard_data.py scripts/train_ml_models.py && npm run build",
     "preview": "vite preview"
   },
   "dependencies": {

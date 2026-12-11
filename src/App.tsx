@@ -94,7 +94,7 @@ const panelHelp: Record<string, string> = {
   "Delivery timing and customer ratings": "Order counts by delivery timing, with average review score on the second axis.",
   "Lowest on-time rates by state": "States with the lowest on-time delivery rates appear first.",
   "Customer purchase frequency": "Share of one-time and repeat customers.",
-  "Monthly customer retention": "Share of each monthly customer cohort that purchased again in later months.",
+  "Repeat orders after first purchase": "Each row groups customers by first-order month. Later columns show the share that ordered again.",
   "Data-trained customer segments": "KMeans groups customers using recency, order frequency, and total purchase value.",
   "Payment value by method": "Total processed payment value grouped by payment method.",
   "Seller GMV and service levels": "Each point is a seller. Position shows GMV and on-time rate; size shows order count.",
@@ -250,6 +250,15 @@ const stateCoordinates: Record<string, [number, number]> = {
   SE:[-10.57,-37.45], SP:[-22.19,-48.79], TO:[-10.18,-48.33],
 };
 
+const stateNames: Record<string, string> = {
+  AC:"Acre", AL:"Alagoas", AM:"Amazonas", AP:"Amapá", BA:"Bahia", CE:"Ceará",
+  DF:"Distrito Federal", ES:"Espírito Santo", GO:"Goiás", MA:"Maranhão",
+  MG:"Minas Gerais", MS:"Mato Grosso do Sul", MT:"Mato Grosso", PA:"Pará",
+  PB:"Paraíba", PE:"Pernambuco", PI:"Piauí", PR:"Paraná", RJ:"Rio de Janeiro",
+  RN:"Rio Grande do Norte", RO:"Rondônia", RR:"Roraima", RS:"Rio Grande do Sul",
+  SC:"Santa Catarina", SE:"Sergipe", SP:"São Paulo", TO:"Tocantins",
+};
+
 function EsriStateMap({ data, metric, max, selected, setSelected, metricLabel }: any) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -337,7 +346,7 @@ function Geography({ rows }: any) {
           <div className="state-focus">
             <span className="eyebrow light">State focus</span>
             <strong>{selectedRow?.state}</strong>
-            <small>{selectedRow?.region} region</small>
+            <small>{stateNames[selectedRow?.state] || selectedRow?.state} · {selectedRow?.region} region</small>
             <div className="focus-grid">
               <div><span>GMV</span><b>{money(selectedRow?.gmv)}</b></div>
               <div><span>Orders</span><b>{num(selectedRow?.orders)}</b></div>
@@ -474,10 +483,11 @@ function Customers({ overall, cohorts, segmentation }: any) {
           <div className="legend-row"><span><i style={{background:INK}}/>One-time buyers</span><span><i style={{background:CORAL}}/>Repeat buyers</span></div>
         </Panel>
       </div>
-      <Panel eyebrow="Cohort analysis" title="Monthly customer retention">
+      <Panel eyebrow="Customer cohorts" title="Repeat orders after first purchase">
+        <p className="cohort-guide">Each row starts with customers who placed their first order that month. <strong>+1 month</strong> shows the percentage who ordered again one month later.</p>
         <div className="heatmap">
-          <div className="heat-labels"><span>Cohort</span>{Array.from({length:9},(_,i)=><span key={i}>M{i}</span>)}</div>
-          {cohorts.map((c:any)=><div className="heat-row" key={c.cohort}><span>{c.cohort}</span>{Array.from({length:9},(_,j)=>c.values[j]!=null?<i key={j} style={{background:`color-mix(in srgb, ${CORAL} ${Math.min(100,c.values[j]*3)}%, #ecece5)`}} title={`${c.values[j].toFixed(1)}% of ${c.customers.toLocaleString()} customers`}><b>{c.values[j].toFixed(1)}%</b></i>:<i key={j} className="empty"/>)}</div>)}
+          <div className="heat-labels"><span>First order</span>{Array.from({length:9},(_,i)=><span key={i}>{i===0?"Start":`+${i} mo`}</span>)}</div>
+          {cohorts.map((c:any)=><div className="heat-row" key={c.cohort}><span>{c.cohort}</span>{Array.from({length:9},(_,j)=>c.values[j]!=null?<i key={j} className={j===0?"cohort-base":""} style={j===0?undefined:{background:c.values[j]===0?"#ecece5":`color-mix(in srgb, ${CORAL} ${Math.min(88,22+c.values[j]*95)}%, #ecece5)`}} title={j===0?`${c.customers.toLocaleString()} customers started in ${c.cohort}`:`${c.values[j].toFixed(1)}% ordered again ${j} month${j===1?"":"s"} later`}><b>{j===0?c.customers.toLocaleString():`${c.values[j].toFixed(1)}%`}</b></i>:<i key={j} className="empty"/>)}</div>)}
         </div>
       </Panel>
       <Panel eyebrow="KMeans segmentation" title="Data-trained customer segments">

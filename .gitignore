@@ -1,10 +1,17 @@
 node_modules/
 dist/
 build/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
 .cache/
 .env*
 .vite/
 vite.config.*.timestamp-*
+vite.config.js
+vite.config.d.ts
 *.tsbuildinfo
 *-debug.log*
 logs/
