@@ -66,6 +66,26 @@ const money = (n: number, compact = true) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "BRL", notation: compact ? "compact" : "standard", maximumFractionDigits: compact ? 1 : 0 }).format(n || 0);
 const num = (n: number) => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n || 0);
 const pct = (n: number) => `${(n || 0).toFixed(1)}%`;
+const csvCell = (value: unknown) => `"${(value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value)).replace(/"/g, '""')}"`;
+
+function toCsv(datasets: Record<string, Row[]>) {
+  const columns = Array.from(new Set(Object.values(datasets).flatMap(rows => rows.flatMap(row => Object.keys(row)))));
+  return [
+    ["dataset", ...columns].map(csvCell).join(","),
+    ...Object.entries(datasets).flatMap(([dataset, rows]) =>
+      rows.map(row => [dataset, ...columns.map(column => row[column])].map(csvCell).join(","))
+    ),
+  ].join("\n");
+}
+
+function downloadFile(content: string, type: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([content], {type}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 function CustomTooltip({ active, payload, label, valueFormatter }: any) {
   if (!active || !payload?.length) return null;
@@ -615,6 +635,7 @@ export function App() {
   const [mobileNav,setMobileNav]=useState(false);
   const [sidebarCollapsed,setSidebarCollapsed]=useState(false);
   const [definitions,setDefinitions]=useState(false);
+  const [exportFormat,setExportFormat]=useState<"csv"|"json">("csv");
   useEffect(()=>{ fetch("/data/dashboard.json").then(r=>r.json()).then(setData); },[]);
   const filtered = useMemo(()=>{
     if(!data) return null;
@@ -625,6 +646,11 @@ export function App() {
   if(!data||!filtered) return <div className="loading"><div className="loader-mark">O</div><span>Loading marketplace analytics…</span></div>;
   const active=chapters.find(c=>c.id===chapter)!;
   const hasFilters=year!=="All"||region!=="All";
+  const exportData=()=>{
+    const scope=`${year}-${region}`.toLowerCase().replace(/[^a-z0-9]+/g,"-");
+    if(exportFormat==="csv") downloadFile(toCsv(filtered),"text/csv;charset=utf-8",`olist-${scope}.csv`);
+    else downloadFile(JSON.stringify(filtered,null,2),"application/json",`olist-${scope}.json`);
+  };
   return (
     <div className="app-shell">
       <aside className={`sidebar ${mobileNav?"open":""} ${sidebarCollapsed?"collapsed":""}`}>
@@ -652,7 +678,7 @@ export function App() {
           {chapter==="customers"&&<Customers overall={data.overall} cohorts={data.cohorts} segmentation={data.ml.customerSegmentation}/>}
           {chapter==="sellers"&&<Sellers payments={filtered.payments} sellers={filtered.sellers}/>}
           {chapter==="risk"&&<RiskSimulator model={data.ml.deliveryRisk}/>}
-          <footer><button onClick={()=>{const blob=new Blob([JSON.stringify(filtered,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="olist-filtered-insights.json";a.click()}}><ArrowDownToLine size={16}/> Export data</button></footer>
+          <footer><div className="export-control"><label><span>Format</span><select value={exportFormat} onChange={e=>setExportFormat(e.target.value as "csv"|"json")}><option value="csv">CSV</option><option value="json">JSON</option></select><ChevronDown size={13}/></label><button onClick={exportData}><ArrowDownToLine size={16}/> Export {exportFormat.toUpperCase()}</button></div></footer>
         </div>
       </main>
       {definitions&&<div className="modal-backdrop" onClick={()=>setDefinitions(false)}><div className="definition-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setDefinitions(false)}><X/></button><span className="eyebrow">Metric dictionary</span><h2>Metric definitions and methodology</h2>{[["GMV","Sum of total item price and freight for orders marked eligible for GMV."],["On-time rate","Delivered orders arriving on or before the estimated delivery date ÷ all delivered orders."],["Freight burden","Total freight value ÷ total item price, expressed as a percentage."],["Average review","Mean verified review score on the 1–5 ordinal scale."],["Late-delivery risk","Estimated probability derived from purchase-time variables; post-purchase outcomes are excluded to prevent data leakage."]].map(([t,d])=><div className="definition" key={t}><strong>{t}</strong><p>{d}</p></div>)}</div></div>}
