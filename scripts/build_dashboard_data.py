@@ -7,9 +7,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+RAW_DATA = ROOT / "data" / "raw"
+PROCESSED_DATA = ROOT / "data" / "processed"
 
 def rows(name):
-    with (ROOT / name).open(newline="", encoding="utf-8") as handle:
+    with (RAW_DATA / name).open(newline="", encoding="utf-8") as handle:
         yield from csv.DictReader(handle)
 
 def f(value):
@@ -184,7 +186,7 @@ output = {
     "status": [{"name": k.title(), "value": v} for k, v in status_counts.most_common()],
 }
 
-target = ROOT / "public" / "data" / "dashboard.json"
+target = PROCESSED_DATA / "dashboard.json"
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_text(json.dumps(output, separators=(",", ":")), encoding="utf-8")
 print(f"Wrote {target.relative_to(ROOT)} ({target.stat().st_size / 1024:.0f} KB)")

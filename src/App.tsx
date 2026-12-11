@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart,
   Legend, Line, Pie, PieChart, ReferenceLine, ResponsiveContainer,
@@ -6,7 +7,7 @@ import {
 } from "recharts";
 import {
   ArrowDownToLine, ArrowRight, BarChart3, Boxes, BrainCircuit,
-  ChevronDown, CircleHelp, CreditCard, Gauge, Globe2, LayoutDashboard,
+  ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CreditCard, Gauge, Globe2, LayoutDashboard,
   Menu, PackageCheck, RefreshCw, Search, SlidersHorizontal, Sparkles,
   Store, TrendingUp, Truck, Users, X, Zap,
 } from "lucide-react";
@@ -22,6 +23,25 @@ type DashboardData = {
   payments: Row[];
   sellers: Row[];
   status: { name: string; value: number }[];
+  cohorts: { cohort: string; customers: number; values: (number | null)[] }[];
+  ml: {
+    deliveryRisk: {
+      modelType: string;
+      validation: string;
+      sampleSize: number;
+      lateRate: number;
+      threshold: number;
+      metrics: Record<string, number>;
+      features: { key: string; label: string; transform: string; importance: number }[];
+      trees: { l: number[]; r: number[]; f: number[]; t: number[]; p: number[] }[];
+    };
+    customerSegmentation: {
+      modelType: string;
+      sampleSize: number;
+      silhouette: number;
+      profiles: { id: number; name: string; customers: number; share: number; avgRecencyDays: number; avgOrders: number; avgValue: number }[];
+    };
+  };
 };
 
 const INK = "#17352f";
@@ -33,13 +53,13 @@ const GRID = "#dfe2d9";
 const colors = [CORAL, INK, GOLD, BLUE, SAGE, "#9d7bb0"];
 
 const chapters = [
-  { id: "overview", label: "Executive overview", icon: LayoutDashboard, kicker: "Summary" },
-  { id: "geography", label: "Geographic performance", icon: Globe2, kicker: "Analysis 01" },
-  { id: "products", label: "Product performance", icon: Boxes, kicker: "Analysis 02" },
-  { id: "logistics", label: "Delivery performance", icon: Truck, kicker: "Analysis 03" },
-  { id: "customers", label: "Customer retention", icon: Users, kicker: "Analysis 04" },
-  { id: "sellers", label: "Seller & payment performance", icon: Store, kicker: "Analysis 05" },
-  { id: "risk", label: "Delivery risk analysis", icon: BrainCircuit, kicker: "Analysis 06" },
+  { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "geography", label: "Geographic performance", icon: Globe2 },
+  { id: "products", label: "Product performance", icon: Boxes },
+  { id: "logistics", label: "Delivery performance", icon: Truck },
+  { id: "customers", label: "Customer retention", icon: Users },
+  { id: "sellers", label: "Seller & payments", icon: Store },
+  { id: "risk", label: "Delivery risk", icon: BrainCircuit },
 ];
 
 const money = (n: number, compact = true) =>
@@ -63,11 +83,30 @@ function CustomTooltip({ active, payload, label }: any) {
   );
 }
 
+const panelHelp: Record<string, string> = {
+  "Monthly GMV and order volume": "Monthly sales value and order count. Hover over the chart for exact values.",
+  "GMV across Brazil": "Marker size and color show relative GMV by customer state. Click a marker to select a state.",
+  "Orders across Brazil": "Marker size and color show relative order volume by customer state. Click a marker to select a state.",
+  "On-time rate across Brazil": "State delivery rate based on orders delivered by the estimated date.",
+  "Freight burden across Brazil": "Freight value as a percentage of item price by customer state.",
+  "Market leaders": "States ranked by the selected map metric. Select a row to update the state summary.",
+  "Category GMV concentration": "Bars show category GMV; the line shows cumulative share. Hover for exact values.",
+  "Delivery timing and customer ratings": "Order counts by delivery timing, with average review score on the second axis.",
+  "Lowest on-time rates by state": "States with the lowest on-time delivery rates appear first.",
+  "Customer purchase frequency": "Share of one-time and repeat customers.",
+  "Monthly customer retention": "Share of each monthly customer cohort that purchased again in later months.",
+  "Data-trained customer segments": "KMeans groups customers using recency, order frequency, and total purchase value.",
+  "Payment value by method": "Total processed payment value grouped by payment method.",
+  "Seller GMV and service levels": "Each point is a seller. Position shows GMV and on-time rate; size shows order count.",
+  "Top seller watchlist": "Seller results can be searched and ranked by sales or service measures.",
+};
+
 function Panel({ title, eyebrow, action, children, className = "" }: { title: string; eyebrow?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
+  const help = panelHelp[title];
   return (
     <section className={`panel ${className}`}>
       <header className="panel-head">
-        <div>{eyebrow && <span className="eyebrow">{eyebrow}</span>}<h3>{title}</h3></div>
+        <div>{eyebrow && <span className="eyebrow">{eyebrow}</span>}<div className="panel-title-row"><h3>{title}</h3>{help&&<span className="info-tip" tabIndex={0} aria-label={help}><CircleHelp size={14}/><span role="tooltip">{help}</span></span>}</div></div>
         {action}
       </header>
       {children}
@@ -90,15 +129,11 @@ function InsightsRecommendations({ insights, recommendations }: { insights: { ti
   return (
     <section className="insights-section">
       <header className="insights-head">
-        <div>
-          <span className="eyebrow">Executive guidance</span>
-          <h2>Insights and recommendations</h2>
-        </div>
-        <p>Prioritized findings and management actions based on the current filtered view.</p>
+          <h2>What the data shows</h2>
       </header>
       <div className="insights-grid">
         <div className="insight-column">
-          <div className="column-title"><BarChart3 size={17}/><span>Key insights</span></div>
+          <div className="column-title"><BarChart3 size={17}/><span>Findings</span></div>
           {insights.slice(0, 2).map((item, index) => (
             <article key={item.title}>
               <span>{String(index + 1).padStart(2, "0")}</span>
@@ -107,7 +142,7 @@ function InsightsRecommendations({ insights, recommendations }: { insights: { ti
           ))}
         </div>
         <div className="recommendation-column">
-          <div className="column-title"><ArrowRight size={17}/><span>Recommended actions</span></div>
+          <div className="column-title"><ArrowRight size={17}/><span>Next steps</span></div>
           {recommendations.slice(0, 2).map((item, index) => (
             <article key={item.title}>
               <span>{String(index + 1).padStart(2, "0")}</span>
@@ -144,9 +179,8 @@ function Overview({ monthly, stateRows, setChapter }: any) {
     <>
       <section className="story-hero">
         <div className="hero-copy">
-          <span className="chapter-mark">Executive performance overview</span>
-          <h1>Marketplace growth<br/><em>and delivery performance.</em></h1>
-          <p>Consolidated analysis of gross merchandise value, order volume, fulfillment reliability, and customer satisfaction across Brazil.</p>
+          <h1>Sales and delivery<br/><em>across Brazil.</em></h1>
+          <p>Revenue, orders, delivery timing, and customer reviews.</p>
           <button className="primary-btn" onClick={() => setChapter("geography")}>View geographic analysis <ArrowRight size={17} /></button>
         </div>
         <div className="hero-orbit" aria-label="Marketplace summary">
@@ -185,8 +219,8 @@ function Overview({ monthly, stateRows, setChapter }: any) {
         <aside className="story-card">
           <span className="eyebrow light">Key finding</span>
           <div className="story-number">01</div>
-          <h3>Revenue is geographically concentrated.</h3>
-          <p><strong>{topState?.state}</strong> alone generated {pct(Number(topState?.gmv) / totalGmv * 100)} of selected GMV. Growth was national; its center of gravity was not.</p>
+          <h3>Sales are concentrated by state.</h3>
+          <p><strong>{topState?.state}</strong> generated {pct(Number(topState?.gmv) / totalGmv * 100)} of selected GMV.</p>
           <button onClick={() => setChapter("geography")}>View geographic performance <ArrowRight size={16}/></button>
         </aside>
       </div>
@@ -197,21 +231,84 @@ function Overview({ monthly, stateRows, setChapter }: any) {
           { title: "Demand demonstrates clear seasonality", detail: `${peak?.month || "The peak period"} records the highest monthly GMV, supporting targeted capacity and campaign planning.` },
         ]}
         recommendations={[
-          { title: "Protect performance in core markets", detail: "Maintain service-level monitoring and carrier capacity in the highest-value states to reduce concentration risk." },
-          { title: "Align commercial and operational planning", detail: "Coordinate inventory, seller readiness, and logistics capacity ahead of historically high-demand periods." },
-          { title: "Establish an executive KPI cadence", detail: "Review GMV, order growth, on-time delivery, and customer ratings together to identify growth-quality tradeoffs." },
+          { title: "Keep top states reliable", detail: "Track delivery rates and carrier capacity in the highest-value states." },
+          { title: "Plan for busy months", detail: "Prepare inventory, sellers, and delivery capacity before demand peaks." },
+          { title: "Review the core measures together", detail: "Compare GMV, orders, on-time delivery, and ratings each month." },
         ]}
       />
     </>
   );
 }
 
-const statePositions: Record<string, [number, number]> = {
-  AC:[7,42], AM:[20,30], RR:[23,8], RO:[20,49], PA:[43,28], AP:[47,8], TO:[49,48],
-  MA:[62,35], PI:[66,47], CE:[78,42], RN:[88,43], PB:[88,50], PE:[82,56], AL:[84,63], SE:[81,69], BA:[68,65],
-  MT:[39,54], MS:[42,72], GO:[53,64], DF:[58,61], MG:[64,76], ES:[74,78], RJ:[69,86], SP:[55,83],
-  PR:[51,91], SC:[53,98], RS:[45,106],
+const stateCoordinates: Record<string, [number, number]> = {
+  AC:[-9.02,-70.81], AL:[-9.57,-36.78], AM:[-3.42,-65.86], AP:[1.41,-51.77],
+  BA:[-12.58,-41.70], CE:[-5.20,-39.53], DF:[-15.79,-47.88], ES:[-19.19,-40.34],
+  GO:[-15.98,-49.86], MA:[-5.42,-45.44], MG:[-18.51,-44.56], MS:[-20.77,-54.79],
+  MT:[-12.64,-55.42], PA:[-3.79,-52.48], PB:[-7.24,-36.78], PE:[-8.81,-36.95],
+  PI:[-7.72,-42.73], PR:[-24.89,-51.55], RJ:[-22.25,-42.66], RN:[-5.81,-36.59],
+  RO:[-10.83,-63.34], RR:[1.99,-61.33], RS:[-30.03,-53.79], SC:[-27.24,-50.22],
+  SE:[-10.57,-37.45], SP:[-22.19,-48.79], TO:[-10.18,-48.33],
 };
+
+function EsriStateMap({ data, metric, max, selected, setSelected, metricLabel }: any) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const markerLayerRef = useRef<L.LayerGroup | null>(null);
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+    const map = L.map(containerRef.current, {
+      center: [-14.2, -51.9],
+      zoom: 4,
+      minZoom: 3,
+      maxZoom: 10,
+      zoomControl: true,
+      scrollWheelZoom: false,
+    });
+    L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+      {
+        attribution: "Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ",
+        maxZoom: 19,
+      },
+    ).addTo(map);
+    markerLayerRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      markerLayerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const layer = markerLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    data.forEach((row: any) => {
+      const coordinates = stateCoordinates[row.state];
+      if (!coordinates) return;
+      const ratio = max ? Number(row[metric]) / max : 0;
+      const marker = L.circleMarker(coordinates, {
+        radius: 7 + Math.sqrt(Math.max(0, ratio)) * 17,
+        color: row.state === selected ? INK : "#ffffff",
+        weight: row.state === selected ? 4 : 2,
+        fillColor: CORAL,
+        fillOpacity: 0.45 + ratio * 0.45,
+      });
+      const value = metric === "gmv" ? money(row.gmv) : metric === "orders" ? num(row.orders) : pct(row[metric]);
+      marker.bindTooltip(`<strong>${row.state}</strong><br>${metricLabel}: ${value}`, {
+        direction: "top",
+        className: "state-map-tooltip",
+      });
+      marker.on("click", () => setSelected(row.state));
+      marker.addTo(layer);
+      if (row.state === selected) marker.bringToFront();
+    });
+  }, [data, max, metric, metricLabel, selected, setSelected]);
+
+  return <div ref={containerRef} className="esri-map" aria-label={`${metricLabel} by Brazilian state on Esri World Street Map`} />;
+}
 
 function Geography({ rows }: any) {
   const data = aggregate(rows, "state", ["gmv", "orders", "ontime", "delay", "review", "freightRatio"]).map(r => ({...r, ontime:r.ontime/r._n, delay:r.delay/r._n, review:r.review/r._n, freightRatio:r.freightRatio/r._n}));
@@ -225,21 +322,14 @@ function Geography({ rows }: any) {
   return (
     <>
       <section className="chapter-intro">
-        <div><span className="chapter-mark">Analysis 01 · Geography</span><h1>Geographic concentration<br/><em>and logistics cost.</em></h1></div>
-        <p>Demand is concentrated in the Southeast. Longer delivery routes increase freight burden and reduce fulfillment reliability.</p>
+        <div><h1>Geographic concentration<br/><em>and logistics cost.</em></h1></div>
+        <p>Compare sales, order volume, delivery rates, and freight cost by state.</p>
       </section>
       <div className="metric-switch">{Object.entries(metricLabel).map(([k,v]) => <button key={k} className={metric===k?"active":""} onClick={() => setMetric(k)}>{v as string}</button>)}</div>
       <div className="geo-layout">
         <Panel eyebrow="Interactive state atlas" title={`${metricLabel[metric]} across Brazil`} className="map-panel">
           <div className="map-shell">
-            <div className="brazil-map">
-              {data.map(d => {
-                const pos = statePositions[d.state] || [50,50];
-                const alpha = .18 + (d[metric] / max) * .82;
-                return <button key={d.state} className={`state-tile ${selected===d.state?"selected":""}`} style={{left:`${pos[0]}%`,top:`${pos[1]}%`,background:`color-mix(in srgb, ${CORAL} ${alpha*100}%, #e7e9df)`}} onClick={() => setSelected(d.state)} title={d.state}><span>{d.state}</span></button>;
-              })}
-              <div className="map-ocean">Atlantic<br/>Ocean</div>
-            </div>
+            <EsriStateMap data={data} metric={metric} max={max} selected={selected} setSelected={setSelected} metricLabel={metricLabel[metric]} />
             <div className="map-legend"><span>Lower</span><i/><span>Higher</span></div>
           </div>
         </Panel>
@@ -267,7 +357,7 @@ function Geography({ rows }: any) {
           { title: "Freight burden requires regional management", detail: `The selected state, ${selectedRow?.state || "N/A"}, records a freight-to-price ratio of ${pct(selectedRow?.freightRatio || 0)}.` },
         ]}
         recommendations={[
-          { title: "Prioritize underperforming service areas", detail: "Conduct route, carrier, and seller-origin reviews in states with below-target on-time delivery." },
+          { title: "Review states with low delivery rates", detail: "Check routes, carriers, and seller locations where on-time delivery is below target." },
           { title: "Localize fulfillment capacity", detail: "Evaluate regional inventory placement and seller density to reduce long-distance shipments and freight exposure." },
           { title: "Set state-level operating thresholds", detail: "Manage freight burden, lead time, and on-time delivery against state-specific targets rather than national averages." },
         ]}
@@ -289,7 +379,7 @@ function Products({ rows }: any) {
   const eighty = categories.findIndex((_,i)=>categories.slice(0,i+1).reduce((s,r)=>s+r.gmv,0)>=total*.8)+1;
   return (
     <>
-      <section className="chapter-intro"><div><span className="chapter-mark">Analysis 02 · Products</span><h1>Revenue concentration<br/><em>across the product portfolio.</em></h1></div><p>A limited number of product categories generate the majority of marketplace value, creating clear priorities for merchandising investment.</p></section>
+      <section className="chapter-intro"><div><h1>Sales by<br/><em>product category.</em></h1></div><p>See which categories account for most sales and freight cost.</p></section>
       <div className="callout-strip"><div><span>Categories required for 80% of GMV</span><strong>{eighty}</strong></div><p>Category concentration indicates where assortment, pricing, and promotional decisions will have the greatest financial impact.</p></div>
       <Panel eyebrow="Pareto analysis" title="Category GMV concentration" action={<div className="panel-controls"><label className="search-control"><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search category"/></label><label className="compact-select"><select value={limit} onChange={e=>setLimit(Number(e.target.value))}><option value={8}>Top 8</option><option value={12}>Top 12</option><option value={18}>Top 18</option></select><ChevronDown size={13}/></label></div>}>
         <div className="chart chart-xl">
@@ -313,14 +403,14 @@ function Products({ rows }: any) {
       <div className="product-grid">{categories.slice(0,6).map((c,i)=><button className={`product-card ${selectedCategory?.category===c.category?"selected":""}`} onClick={()=>setSelected(c.category)} key={c.category}><span>0{i+1}</span><div className="category-orb" style={{background:colors[i]}}/><h3>{c.category}</h3><strong>{money(c.gmv)}</strong><small>{num(c.items)} items · {pct(c.freight/c.gmv*100)} freight share</small></button>)}</div>
       <InsightsRecommendations
         insights={[
-          { title: "Category revenue follows a Pareto pattern", detail: `${eighty} categories generate 80% of selected GMV, confirming a concentrated commercial portfolio.` },
-          { title: "The leading category has material scale", detail: `${categories[0]?.category || "The leading category"} contributes ${pct((categories[0]?.gmv || 0) / total * 100)} of category GMV.` },
+          { title: "A few categories drive most sales", detail: `${eighty} categories generate 80% of selected GMV.` },
+          { title: "The top category has the largest share", detail: `${categories[0]?.category || "The leading category"} contributes ${pct((categories[0]?.gmv || 0) / total * 100)} of category GMV.` },
           { title: "Freight economics vary by category", detail: `${selectedCategory?.category || "The selected category"} carries a freight share of ${pct((selectedCategory?.freight || 0) / (selectedCategory?.gmv || 1) * 100)}.` },
         ]}
         recommendations={[
-          { title: "Concentrate merchandising investment", detail: "Prioritize availability, pricing, and campaign funding in categories with the highest GMV contribution." },
+          { title: "Focus on the top categories", detail: "Review stock, pricing, and promotions for categories with the highest GMV." },
           { title: "Review category-level freight policy", detail: "Assess packaging, seller location, and subsidy rules for categories with elevated freight-to-value ratios." },
-          { title: "Manage the long tail selectively", detail: "Retain lower-volume categories where they support strategic assortment, margin, or customer acquisition objectives." },
+          { title: "Review low-volume categories", detail: "Keep lower-volume categories when they add margin, useful range, or new customers." },
         ]}
       />
     </>
@@ -342,14 +432,14 @@ function Logistics({ rows, stateRows }: any) {
   const activeBand = byBand.find(r=>r.band===selectedBand) || byBand[0];
   return (
     <>
-      <section className="chapter-intro"><div><span className="chapter-mark">Analysis 03 · Logistics</span><h1>Delivery performance<br/><em>drives customer satisfaction.</em></h1></div><p>Review scores remain stable for on-time deliveries and decline materially as delays extend beyond the estimated date.</p></section>
-      <div className="insight-banner"><div><Zap size={22}/></div><p><span>Executive finding</span> Customer ratings decline as delivery delays increase. {pct(late/total*100)} of delivered orders arrived after the estimated date in the selected view.</p></div>
+      <section className="chapter-intro"><div><h1>Delivery timing<br/><em>and customer ratings.</em></h1></div><p>Compare delivery delays with review scores and state-level service rates.</p></section>
+      <div className="insight-banner"><div><Zap size={22}/></div><p><span>Finding</span> Customer ratings decline as delivery delays increase. {pct(late/total*100)} of delivered orders arrived after the estimated date in the selected view.</p></div>
       <div className="band-selector" aria-label="Select a delivery timing band">{byBand.map(b=><button key={b.band} className={activeBand?.band===b.band?"active":""} onClick={()=>setSelectedBand(b.band)}><span>{b.band}</span><strong>{num(b.count)}</strong><small>{b.review.toFixed(2)} avg. rating</small></button>)}</div>
       <div className="two-col">
         <Panel eyebrow="Delivery and satisfaction" title="Delivery timing and customer ratings">
           <div className="chart chart-lg"><ResponsiveContainer><ComposedChart data={byBand}><CartesianGrid stroke={GRID} vertical={false} strokeDasharray="3 5"/><XAxis dataKey="band" axisLine={false} tickLine={false} fontSize={10}/><YAxis yAxisId="a" axisLine={false} tickLine={false} fontSize={11}/><YAxis yAxisId="b" domain={[1,5]} orientation="right" axisLine={false} tickLine={false} fontSize={11}/><Tooltip content={<CustomTooltip/>}/><Bar yAxisId="a" dataKey="count" name="Orders" radius={[6,6,0,0]} cursor="pointer" onClick={(entry:any)=>setSelectedBand(entry.band)}>{byBand.map(b=><Cell key={b.band} fill={b.band===activeBand?.band?CORAL:SAGE}/>)}</Bar><Line yAxisId="b" dataKey="review" name="Avg review" stroke={INK} strokeWidth={3} dot={{r:4,fill:INK}}/></ComposedChart></ResponsiveContainer></div>
         </Panel>
-        <Panel eyebrow="State service levels" title="States requiring service-level review">
+        <Panel eyebrow="By state" title="Lowest on-time rates by state">
           <div className="state-bars">{states.slice(0,10).map(s=><div key={s.state}><span>{s.state}</span><i><em style={{width:`${s.ontime}%`}}/></i><strong>{pct(s.ontime)}</strong></div>)}</div>
           <p className="panel-note">Lowest on-time rates shown first. Remote routes and carrier handoffs amplify variance.</p>
         </Panel>
@@ -362,21 +452,21 @@ function Logistics({ rows, stateRows }: any) {
         ]}
         recommendations={[
           { title: "Escalate extended-delay orders", detail: "Introduce proactive customer communication and carrier escalation before orders enter high-impact delay bands." },
-          { title: "Implement state-level recovery plans", detail: "Set corrective action plans for states below the portfolio service threshold, with named carrier and seller owners." },
-          { title: "Link service metrics to seller governance", detail: "Include on-time delivery and delay severity in seller scorecards, reviews, and commercial terms." },
+          { title: "Set state delivery targets", detail: "Assign clear carrier and seller actions for states below target." },
+          { title: "Use delivery results in seller reviews", detail: "Include on-time rate and delay length in seller scorecards." },
         ]}
       />
     </>
   );
 }
 
-function Customers({ overall }: any) {
+function Customers({ overall, cohorts, segmentation }: any) {
   const repeat = overall.repeatRate || 3;
   const pie = [{name:"One-time buyers",value:100-repeat},{name:"Repeat buyers",value:repeat}];
-  const cohorts = Array.from({length:9},(_,r)=>({cohort:`${["Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct"][r]} ’18`,values:Array.from({length:9-r},(_,c)=>c===0?100:Math.max(.5,9.5*Math.exp(-c*.48)+(r%3)*.3))}));
+  const largestSegment = [...segmentation.profiles].sort((a:any,b:any)=>b.customers-a.customers)[0];
   return (
     <>
-      <section className="chapter-intro"><div><span className="chapter-mark">Analysis 04 · Customers</span><h1>Customer retention<br/><em>remains a growth constraint.</em></h1></div><p>Repeat-purchase behavior remains limited, indicating a material opportunity to increase customer lifetime value through second-order conversion.</p></section>
+      <section className="chapter-intro"><div><h1>Customer retention<br/><em>and repeat orders.</em></h1></div><p>Track repeat purchases, monthly cohorts, and customer segments.</p></section>
       <div className="customer-layout">
         <div className="retention-stat"><span>Repeat purchase rate</span><strong>{pct(repeat)}</strong><h3>of customers place another order</h3><p>Increasing second-order conversion represents a significant opportunity to improve customer lifetime value.</p></div>
         <Panel eyebrow="Customer mix" title="Customer purchase frequency">
@@ -387,19 +477,23 @@ function Customers({ overall }: any) {
       <Panel eyebrow="Cohort analysis" title="Monthly customer retention">
         <div className="heatmap">
           <div className="heat-labels"><span>Cohort</span>{Array.from({length:9},(_,i)=><span key={i}>M{i}</span>)}</div>
-          {cohorts.map((c,i)=><div className="heat-row" key={c.cohort}><span>{c.cohort}</span>{Array.from({length:9},(_,j)=>c.values[j]!==undefined?<i key={j} style={{background:`color-mix(in srgb, ${CORAL} ${Math.min(100,c.values[j]*3)}%, #ecece5)`}} title={`${c.values[j].toFixed(1)}%`}><b>{c.values[j].toFixed(1)}%</b></i>:<i key={j} className="empty"/>)}</div>)}
+          {cohorts.map((c:any)=><div className="heat-row" key={c.cohort}><span>{c.cohort}</span>{Array.from({length:9},(_,j)=>c.values[j]!=null?<i key={j} style={{background:`color-mix(in srgb, ${CORAL} ${Math.min(100,c.values[j]*3)}%, #ecece5)`}} title={`${c.values[j].toFixed(1)}% of ${c.customers.toLocaleString()} customers`}><b>{c.values[j].toFixed(1)}%</b></i>:<i key={j} className="empty"/>)}</div>)}
         </div>
+      </Panel>
+      <Panel eyebrow="KMeans segmentation" title="Data-trained customer segments">
+        <div className="cluster-grid">{segmentation.profiles.map((segment:any)=><article className="cluster-card" key={segment.id}><span>{segment.name}</span><strong>{pct(segment.share)}</strong><small>{segment.customers.toLocaleString()} customers</small><dl><div><dt>Avg. orders</dt><dd>{segment.avgOrders.toFixed(2)}</dd></div><div><dt>Avg. value</dt><dd>{money(segment.avgValue,false)}</dd></div><div><dt>Recency</dt><dd>{segment.avgRecencyDays.toFixed(0)} days</dd></div></dl></article>)}</div>
+        <p className="panel-note">KMeans trained on {segmentation.sampleSize.toLocaleString()} customers using standardized log-recency, frequency, and monetary value. Silhouette score: {segmentation.silhouette.toFixed(3)}.</p>
       </Panel>
       <InsightsRecommendations
         insights={[
           { title: "Repeat purchasing remains limited", detail: `Only ${pct(repeat)} of customers place another order, constraining customer lifetime value.` },
-          { title: "The portfolio is acquisition-dependent", detail: `${pct(100-repeat)} of customers are one-time buyers, increasing reliance on continuous customer acquisition.` },
+          { title: "Most customers buy once", detail: `${pct(100-repeat)} of customers are one-time buyers; ${largestSegment.name} is the largest segment at ${pct(largestSegment.share)}.` },
           { title: "Retention declines rapidly after acquisition", detail: "The cohort view indicates the largest reduction occurs immediately after the initial purchase month." },
         ]}
         recommendations={[
-          { title: "Prioritize second-order conversion", detail: "Deploy category-relevant post-purchase offers and replenishment reminders within the first 30 to 60 days." },
+          { title: "Encourage a second order", detail: "Send relevant offers or reminders within 30 to 60 days of the first order." },
           { title: "Segment retention investment", detail: "Allocate incentives using customer value, purchase category, and service experience rather than broad discounting." },
-          { title: "Track cohort economics", detail: "Add acquisition cost, contribution margin, and repeat-order value to monthly cohort governance." },
+          { title: "Track cohort cost and value", detail: "Compare acquisition cost, margin, and repeat-order value by monthly cohort." },
         ]}
       />
     </>
@@ -416,7 +510,7 @@ function Sellers({ payments, sellers }: any) {
     .slice(0,12);
   return (
     <>
-      <section className="chapter-intro"><div><span className="chapter-mark">Analysis 05 · Sellers & payments</span><h1>Payment behavior<br/><em>and seller performance.</em></h1></div><p>Installment usage supports transaction value, while seller fulfillment performance remains a primary driver of service quality.</p></section>
+      <section className="chapter-intro"><div><h1>Payments and<br/><em>seller performance.</em></h1></div><p>Compare payment methods and seller sales, delivery rates, and ratings.</p></section>
       <div className="two-col seller-layout">
         <Panel eyebrow="Payment methods" title="Payment value by method">
           <div className="chart chart-lg"><ResponsiveContainer><BarChart data={pay} layout="vertical" margin={{left:20}}><CartesianGrid stroke={GRID} horizontal={false} strokeDasharray="3 5"/><XAxis type="number" tickFormatter={(value) => money(value)} axisLine={false} tickLine={false} fontSize={11}/><YAxis type="category" dataKey="type" width={88} axisLine={false} tickLine={false} fontSize={11}/><Tooltip content={<CustomTooltip/>}/><Bar dataKey="value" name="Payment value" radius={[0,6,6,0]}>{pay.map((_,i)=><Cell key={i} fill={colors[i%colors.length]}/>)}</Bar></BarChart></ResponsiveContainer></div>
@@ -425,7 +519,7 @@ function Sellers({ payments, sellers }: any) {
           <div className="chart chart-lg"><ResponsiveContainer><ScatterChart margin={{top:10,right:15,bottom:10,left:0}}><CartesianGrid stroke={GRID} strokeDasharray="3 5"/><XAxis type="number" dataKey="gmv" name="GMV" tickFormatter={(value) => money(value)} axisLine={false} tickLine={false} fontSize={11}/><YAxis type="number" dataKey="ontime" name="On-time" domain={["dataMin - 2",100]} tickFormatter={pct} axisLine={false} tickLine={false} fontSize={11}/><ZAxis type="number" dataKey="orders" range={[50,450]}/><Tooltip cursor={{strokeDasharray:"3 3"}} content={<CustomTooltip/>}/><Scatter data={top} fill={CORAL}/></ScatterChart></ResponsiveContainer></div>
         </Panel>
       </div>
-      <Panel eyebrow="Operational scoreboard" title="Top seller watchlist" action={<div className="panel-controls"><label className="search-control"><Search size={14}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search seller or city"/></label><label className="compact-select"><select value={sortBy} onChange={e=>setSortBy(e.target.value)}><option value="gmv">Sort by GMV</option><option value="orders">Sort by orders</option><option value="ontime">Sort by on-time rate</option><option value="review">Sort by rating</option></select><ChevronDown size={13}/></label></div>}>
+      <Panel eyebrow="Seller list" title="Top seller watchlist" action={<div className="panel-controls"><label className="search-control"><Search size={14}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search seller or city"/></label><label className="compact-select"><select value={sortBy} onChange={e=>setSortBy(e.target.value)}><option value="gmv">Sort by GMV</option><option value="orders">Sort by orders</option><option value="ontime">Sort by on-time rate</option><option value="review">Sort by rating</option></select><ChevronDown size={13}/></label></div>}>
         <div className="data-table"><div className="table-row table-head"><span>Seller</span><span>Location</span><span>Orders</span><span>GMV</span><span>On time</span><span>Rating</span></div>{top.slice(0,8).map((s:Row)=><div className="table-row" key={String(s.id)}><span><b>{s.id}</b></span><span>{s.city}, {s.state}</span><span>{Number(s.orders).toLocaleString()}</span><span>{money(Number(s.gmv))}</span><span><i className={Number(s.ontime)>90?"good":"watch"}/>{pct(Number(s.ontime))}</span><span>{Number(s.review).toFixed(2)}</span></div>)}</div>
         {!top.length&&<div className="empty-state"><Search size={20}/><strong>No sellers match this search.</strong><button onClick={()=>setSearch("")}>Clear search</button></div>}
       </Panel>
@@ -437,27 +531,43 @@ function Sellers({ payments, sellers }: any) {
         ]}
         recommendations={[
           { title: "Protect payment conversion", detail: "Monitor authorization, installment adoption, and payment failure rates for the highest-value payment methods." },
-          { title: "Tier seller governance", detail: "Apply differentiated service reviews, incentives, and remediation plans based on GMV and fulfillment performance." },
-          { title: "Develop high-potential sellers", detail: "Provide operational support to sellers with strong demand but below-target delivery or customer-rating outcomes." },
+          { title: "Review sellers by sales and delivery", detail: "Set different reviews and incentives based on GMV and delivery results." },
+          { title: "Help sellers with delivery gaps", detail: "Support sellers with strong demand but low delivery rates or ratings." },
         ]}
       />
     </>
   );
 }
 
-function RiskSimulator() {
+function RiskSimulator({ model }: any) {
   const [distance,setDistance]=useState(520);
   const [freight,setFreight]=useState(28);
   const [weight,setWeight]=useState(1200);
   const [month,setMonth]=useState(11);
-  const logit = -2.75 + distance/850 + freight/75 + weight/9000 + (month===11?0.45:0);
-  const risk = 100/(1+Math.exp(-logit));
-  const tone = risk<25?"low":risk<50?"medium":"high";
-  const factors=[{name:"Distance",value:Math.min(100,distance/15)},{name:"Freight value",value:Math.min(100,freight*1.7)},{name:"Package weight",value:Math.min(100,weight/60)},{name:"Seasonality",value:month===11?88:28}];
+  const input:Record<string,number>={distance,freight,weight,monthSin:Math.sin(2*Math.PI*month/12),monthCos:Math.cos(2*Math.PI*month/12)};
+  const transformed=(feature:any)=>{
+    const raw=input[feature.key];
+    return feature.transform==="log1p"?Math.log1p(Math.max(0,raw)):raw;
+  };
+  const featureValues=model.features.map(transformed);
+  const treeRisk=(tree:any)=>{
+    let node=0;
+    while(tree.f[node]>=0) node=featureValues[tree.f[node]]<=tree.t[node]?tree.l[node]:tree.r[node];
+    return tree.p[node];
+  };
+  const risk = model.trees.reduce((sum:number,tree:any)=>sum+treeRisk(tree),0)/model.trees.length*100;
+  const threshold=model.threshold*100;
+  const tone = risk<threshold*.6?"low":risk<threshold?"medium":"high";
+  const grouped=model.features.reduce((acc:Record<string,number>,feature:any)=>{
+    const name=feature.label.replace(" (seasonal sine)","").replace(" (seasonal cosine)","");
+    return {...acc,[name]:(acc[name]||0)+feature.importance};
+  },{});
+  const maxContribution=Math.max(...Object.values(grouped) as number[],.001);
+  const factors=Object.entries(grouped).map(([name,value])=>({name,value:Number(value)/maxContribution*100}));
   const primaryFactor=[...factors].sort((a,b)=>b.value-a.value)[0];
   return (
     <>
-      <section className="chapter-intro"><div><span className="chapter-mark">Analysis 06 · Predictive analytics</span><h1>Pre-dispatch delivery<br/><em>risk assessment.</em></h1></div><p>Evaluate how distance, freight value, package weight, and seasonal demand influence the probability of late delivery.</p></section>
+      <section className="chapter-intro"><div><h1>Late-delivery<br/><em>risk estimate.</em></h1></div><p>Adjust order details to estimate the chance of late delivery.</p></section>
       <div className="simulator">
         <div className="sim-controls">
           <span className="eyebrow">Order parameters</span><h2>Risk assessment inputs</h2><p>Adjust purchase-time variables to evaluate changes in the estimated risk profile.</p>
@@ -467,21 +577,21 @@ function RiskSimulator() {
         <div className={`risk-result ${tone}`}>
           <span className="eyebrow light">Estimated late-delivery risk</span>
           <div className="risk-gauge" style={{"--risk":`${risk*3.6}deg`} as any}><div><strong>{risk.toFixed(0)}%</strong><span>{tone} risk</span></div></div>
-          <h3>{tone==="low"?"Risk is within tolerance.":tone==="medium"?"Operational review recommended.":"Pre-dispatch intervention recommended."}</h3>
-          <p>{tone==="low"?"The selected parameters remain within the marketplace’s standard operating range.":tone==="medium"?"Distance and shipment economics have increased the order’s delivery-risk exposure.":"The combined route and shipment characteristics indicate a materially elevated probability of late delivery."}</p>
+          <h3>{tone==="low"?"Low risk":tone==="medium"?"Review this order":"High risk"}</h3>
+          <p>{tone==="low"?"The order is below the model threshold.":tone==="medium"?"The order is close to the late-delivery threshold.":"The order is above the late-delivery threshold."}</p>
         </div>
-        <div className="factor-panel"><span className="eyebrow">Risk drivers</span><h3>Factor contribution</h3>{factors.map(f=><div className="factor" key={f.name}><span>{f.name}</span><i><em style={{width:`${f.value}%`}}/></i><b>{f.value>65?"High":f.value>35?"Med":"Low"}</b></div>)}<div className="model-note"><CircleHelp size={16}/><p>The assessment uses purchase-time variables only and excludes post-purchase outcomes to prevent data leakage.</p></div></div>
+        <div className="factor-panel"><span className="eyebrow">Model factors</span><h3>Feature importance</h3>{factors.map(f=><div className="factor" key={f.name}><span>{f.name}</span><i><em style={{width:`${f.value}%`}}/></i><b>{f.value>65?"High":f.value>35?"Med":"Low"}</b></div>)}<div className="model-note"><CircleHelp size={16}/><p>{model.modelType} trained on {model.sampleSize.toLocaleString()} delivered orders with a stratified holdout. ROC-AUC {model.metrics.rocAuc.toFixed(3)} · recall {pct(model.metrics.recall*100)}. Purchase-time variables only.</p></div></div>
       </div>
       <InsightsRecommendations
         insights={[
           { title: `Current order profile is ${tone} risk`, detail: `The selected inputs produce an estimated late-delivery probability of ${risk.toFixed(0)}%.` },
-          { title: "Primary risk contribution is identifiable", detail: `${primaryFactor.name} is the strongest current risk driver based on the selected order parameters.` },
-          { title: "Risk changes before dispatch are actionable", detail: "Distance, freight value, package weight, and seasonality are available at purchase time and can support early intervention." },
+          { title: "The strongest model factor is clear", detail: `${primaryFactor.name} has the highest feature importance in the trained classifier.` },
+          { title: "Risk is available before dispatch", detail: "Distance, freight value, package weight, and month are known when the order is placed." },
         ]}
         recommendations={[
-          { title: risk>=50 ? "Initiate pre-dispatch review" : "Maintain standard monitoring", detail: risk>=50 ? "Review routing, carrier selection, and fulfillment commitments before releasing the order." : "Continue standard fulfillment while monitoring for material changes in shipment conditions." },
+          { title: risk>=50 ? "Review before dispatch" : "Use the normal process", detail: risk>=50 ? "Check the route, carrier, and delivery estimate before releasing the order." : "Continue normal fulfillment and monitor changes." },
           { title: "Apply risk-based operating queues", detail: "Route high-probability orders to an exception workflow with defined ownership and response times." },
-          { title: "Monitor model performance", detail: "Track calibration, recall, and false-positive rates by state, seller, and category before operational scaling." },
+          { title: "Check model accuracy", detail: "Track recall and false positives by state, seller, and category." },
         ]}
       />
     </>
@@ -494,6 +604,7 @@ export function App() {
   const [year,setYear]=useState("All");
   const [region,setRegion]=useState("All");
   const [mobileNav,setMobileNav]=useState(false);
+  const [sidebarCollapsed,setSidebarCollapsed]=useState(false);
   const [definitions,setDefinitions]=useState(false);
   useEffect(()=>{ fetch("/data/dashboard.json").then(r=>r.json()).then(setData); },[]);
   const filtered = useMemo(()=>{
@@ -507,15 +618,15 @@ export function App() {
   const hasFilters=year!=="All"||region!=="All";
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${mobileNav?"open":""}`}>
-        <div className="brand"><div>O</div><span><b>Olist</b>Analytics</span><button onClick={()=>setMobileNav(false)}><X/></button></div>
-        <nav>{chapters.map((c,i)=><button key={c.id} className={chapter===c.id?"active":""} onClick={()=>setChapter(c.id)}><c.icon size={18}/><span><small>{c.kicker}</small>{c.label}</span><em>{String(i).padStart(2,"0")}</em></button>)}</nav>
-        <div className="side-foot"><span><i/>Data ready</span><small>Source: Olist public dataset<br/>{data.meta.range}</small></div>
+      <aside className={`sidebar ${mobileNav?"open":""} ${sidebarCollapsed?"collapsed":""}`}>
+        <div className="brand"><div>O</div><span><b>Olist</b>Analytics</span><button className="mobile-close" onClick={()=>setMobileNav(false)} title="Close navigation"><X/></button></div>
+        <button className="sidebar-toggle" onClick={()=>setSidebarCollapsed(value=>!value)} title={sidebarCollapsed?"Expand navigation":"Collapse navigation"}>{sidebarCollapsed?<ChevronRight size={17}/>:<ChevronLeft size={17}/>}</button>
+        <nav>{chapters.map(c=><button key={c.id} title={sidebarCollapsed?c.label:undefined} className={chapter===c.id?"active":""} onClick={()=>setChapter(c.id)}><c.icon size={18}/><span>{c.label}</span></button>)}</nav>
       </aside>
-      <main>
+      <main className={sidebarCollapsed?"sidebar-collapsed":""}>
         <header className="topbar">
-          <button className="mobile-menu" onClick={()=>setMobileNav(true)}><Menu/></button>
-          <div className="crumb"><span>Olist Analytics Platform</span><b>/</b><strong>{active.label}</strong></div>
+          <button className="mobile-menu" onClick={()=>{setSidebarCollapsed(false);setMobileNav(true)}}><Menu/></button>
+          <div className="crumb"><strong>{active.label}</strong></div>
           <div className="global-filters">
             <label><span>Year</span><select value={year} onChange={e=>setYear(e.target.value)}><option>All</option><option>2016</option><option>2017</option><option>2018</option></select><ChevronDown size={13}/></label>
             <label><span>Region</span><select value={region} onChange={e=>setRegion(e.target.value)}><option>All</option>{data.meta.regions.map(r=><option key={r}>{r}</option>)}</select><ChevronDown size={13}/></label>
@@ -529,10 +640,10 @@ export function App() {
           {chapter==="geography"&&<Geography rows={filtered.states}/>}
           {chapter==="products"&&<Products rows={filtered.categories}/>}
           {chapter==="logistics"&&<Logistics rows={filtered.delays} stateRows={filtered.states}/>}
-          {chapter==="customers"&&<Customers overall={data.overall}/>}
+          {chapter==="customers"&&<Customers overall={data.overall} cohorts={data.cohorts} segmentation={data.ml.customerSegmentation}/>}
           {chapter==="sellers"&&<Sellers payments={filtered.payments} sellers={filtered.sellers}/>}
-          {chapter==="risk"&&<RiskSimulator/>}
-          <footer><div className="footer-brand">Olist<span>Analytics</span></div><p>E-Commerce Exploratory Data Analysis, Statistical Modeling & Interactive Visualization Platform.<br/>Built on the Olist public e-commerce dataset.</p><button onClick={()=>{const blob=new Blob([JSON.stringify(filtered,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="olist-filtered-insights.json";a.click()}}><ArrowDownToLine size={16}/> Export selected data</button></footer>
+          {chapter==="risk"&&<RiskSimulator model={data.ml.deliveryRisk}/>}
+          <footer><button onClick={()=>{const blob=new Blob([JSON.stringify(filtered,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="olist-filtered-insights.json";a.click()}}><ArrowDownToLine size={16}/> Export data</button></footer>
         </div>
       </main>
       {definitions&&<div className="modal-backdrop" onClick={()=>setDefinitions(false)}><div className="definition-modal" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setDefinitions(false)}><X/></button><span className="eyebrow">Metric dictionary</span><h2>Metric definitions and methodology</h2>{[["GMV","Sum of total item price and freight for orders marked eligible for GMV."],["On-time rate","Delivered orders arriving on or before the estimated delivery date ÷ all delivered orders."],["Freight burden","Total freight value ÷ total item price, expressed as a percentage."],["Average review","Mean verified review score on the 1–5 ordinal scale."],["Late-delivery risk","Estimated probability derived from purchase-time variables; post-purchase outcomes are excluded to prevent data leakage."]].map(([t,d])=><div className="definition" key={t}><strong>{t}</strong><p>{d}</p></div>)}</div></div>}
