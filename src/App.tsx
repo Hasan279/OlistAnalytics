@@ -57,8 +57,8 @@ const chapters = [
   { id: "geography", label: "Geographic performance", icon: Globe2 },
   { id: "products", label: "Product performance", icon: Boxes },
   { id: "logistics", label: "Delivery performance", icon: Truck },
-  { id: "customers", label: "Customer retention", icon: Users },
   { id: "sellers", label: "Seller & payments", icon: Store },
+  { id: "customers", label: "Customer retention", icon: Users },
   { id: "risk", label: "Delivery risk", icon: BrainCircuit },
 ];
 
