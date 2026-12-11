@@ -67,7 +67,7 @@ const money = (n: number, compact = true) =>
 const num = (n: number) => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n || 0);
 const pct = (n: number) => `${(n || 0).toFixed(1)}%`;
 
-function CustomTooltip({ active, payload, label }: any) {
+function CustomTooltip({ active, payload, label, valueFormatter }: any) {
   if (!active || !payload?.length) return null;
   return (
     <div className="chart-tooltip">
@@ -76,7 +76,7 @@ function CustomTooltip({ active, payload, label }: any) {
         <div className="tooltip-row" key={p.dataKey}>
           <i style={{ background: p.color }} />
           <span>{p.name}</span>
-          <strong>{p.dataKey === "gmv" || p.dataKey === "value" ? money(p.value) : p.dataKey === "ontime" || p.dataKey === "share" || p.dataKey === "cumulative" ? pct(p.value) : Number(p.value).toLocaleString()}</strong>
+          <strong>{valueFormatter ? valueFormatter(p.value, p) : p.dataKey === "gmv" || p.dataKey === "value" ? money(p.value) : p.dataKey === "ontime" || p.dataKey === "share" || p.dataKey === "cumulative" ? pct(p.value) : Number(p.value).toLocaleString()}</strong>
         </div>
       ))}
     </div>
@@ -479,7 +479,7 @@ function Customers({ overall, cohorts, segmentation }: any) {
       <div className="customer-layout">
         <div className="retention-stat"><span>Repeat purchase rate</span><strong>{pct(repeat)}</strong><h3>of customers place another order</h3><p>Increasing second-order conversion represents a significant opportunity to improve customer lifetime value.</p></div>
         <Panel eyebrow="Customer mix" title="Customer purchase frequency">
-          <div className="donut-wrap"><div className="chart chart-md"><ResponsiveContainer><PieChart><Pie data={pie} innerRadius={72} outerRadius={104} paddingAngle={3} dataKey="value">{pie.map((_,i)=><Cell key={i} fill={[INK,CORAL][i]}/>)}</Pie><Tooltip content={<CustomTooltip/>}/></PieChart></ResponsiveContainer></div><div className="donut-center"><strong>{pct(100-repeat)}</strong><span>one-time</span></div></div>
+          <div className="donut-wrap"><div className="chart chart-md"><ResponsiveContainer><PieChart><Pie data={pie} innerRadius={72} outerRadius={104} paddingAngle={3} dataKey="value">{pie.map((_,i)=><Cell key={i} fill={[INK,CORAL][i]}/>)}</Pie><Tooltip content={<CustomTooltip valueFormatter={(value: number)=>pct(value)}/>} position={{x:16,y:12}} /></PieChart></ResponsiveContainer></div><div className="donut-center"><strong>{pct(100-repeat)}</strong><span>one-time</span></div></div>
           <div className="legend-row"><span><i style={{background:INK}}/>One-time buyers</span><span><i style={{background:CORAL}}/>Repeat buyers</span></div>
         </Panel>
       </div>
@@ -492,7 +492,6 @@ function Customers({ overall, cohorts, segmentation }: any) {
       </Panel>
       <Panel eyebrow="KMeans segmentation" title="Data-trained customer segments">
         <div className="cluster-grid">{segmentation.profiles.map((segment:any)=><article className="cluster-card" key={segment.id}><span>{segment.name}</span><strong>{pct(segment.share)}</strong><small>{segment.customers.toLocaleString()} customers</small><dl><div><dt>Avg. orders</dt><dd>{segment.avgOrders.toFixed(2)}</dd></div><div><dt>Avg. value</dt><dd>{money(segment.avgValue,false)}</dd></div><div><dt>Recency</dt><dd>{segment.avgRecencyDays.toFixed(0)} days</dd></div></dl></article>)}</div>
-        <p className="panel-note">KMeans trained on {segmentation.sampleSize.toLocaleString()} customers using standardized log-recency, frequency, and monetary value. Silhouette score: {segmentation.silhouette.toFixed(3)}.</p>
       </Panel>
       <InsightsRecommendations
         insights={[
