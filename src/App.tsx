@@ -580,7 +580,7 @@ function RiskSimulator({ model }: any) {
           <h3>{tone==="low"?"Low risk":tone==="medium"?"Review this order":"High risk"}</h3>
           <p>{tone==="low"?"The order is below the model threshold.":tone==="medium"?"The order is close to the late-delivery threshold.":"The order is above the late-delivery threshold."}</p>
         </div>
-        <div className="factor-panel"><span className="eyebrow">Model factors</span><h3>Feature importance</h3>{factors.map(f=><div className="factor" key={f.name}><span>{f.name}</span><i><em style={{width:`${f.value}%`}}/></i><b>{f.value>65?"High":f.value>35?"Med":"Low"}</b></div>)}<div className="model-note"><CircleHelp size={16}/><p>{model.modelType} trained on {model.sampleSize.toLocaleString()} delivered orders with a stratified holdout. ROC-AUC {model.metrics.rocAuc.toFixed(3)} · recall {pct(model.metrics.recall*100)}. Purchase-time variables only.</p></div></div>
+        <div className="factor-panel"><span className="eyebrow">Model factors</span><h3>Feature importance</h3>{factors.map(f=><div className="factor" key={f.name}><span>{f.name}</span><i><em style={{width:`${f.value}%`}}/></i><b>{f.value>65?"High":f.value>35?"Med":"Low"}</b></div>)}</div>
       </div>
       <InsightsRecommendations
         insights={[
